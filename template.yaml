@@ -1,0 +1,77 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: OpsArena - AI-powered cloud incident simulation arena
+
+Globals:
+  Function:
+    Runtime: nodejs22.x
+    Timeout: 30
+    MemorySize: 512
+    Architectures:
+      - x86_64
+    Environment:
+      Variables:
+        TABLE_NAME: !Ref OpsArenaSimulations
+        BEDROCK_MODEL_ID: amazon.nova-lite-v1:0
+
+Resources:
+  OpsArenaSimulations:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: simulationId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: simulationId
+          KeyType: HASH
+      PointInTimeRecoverySpecification:
+        PointInTimeRecoveryEnabled: true
+      SSESpecification:
+        SSEEnabled: true
+      Tags:
+        - Key: Project
+          Value: OpsArena
+
+  OpsArenaApi:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: src/handler.handler
+      Description: OpsArena simulation engine and web application
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref OpsArenaSimulations
+        - Statement:
+            - Effect: Allow
+              Action:
+                - bedrock:InvokeModel
+                - bedrock:InvokeModelWithResponseStream
+              Resource: '*'
+      FunctionUrlConfig:
+        AuthType: NONE
+        Cors:
+          AllowOrigins:
+            - '*'
+          AllowMethods:
+            - GET
+            - POST
+          AllowHeaders:
+            - content-type
+      Events:
+        DailyChallengeSchedule:
+          Type: Schedule
+          Properties:
+            Schedule: rate(1 day)
+            Description: Refresh the OpsArena daily incident challenge
+            Input: '{"source":"opsarena.scheduler"}'
+      Tags:
+        Project: OpsArena
+
+Outputs:
+  OpsArenaUrl:
+    Description: Public OpsArena application URL
+    Value: !GetAtt OpsArenaApiUrl.FunctionUrl
+  SimulationsTable:
+    Description: DynamoDB table storing simulation state
+    Value: !Ref OpsArenaSimulations
